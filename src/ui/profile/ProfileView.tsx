@@ -380,6 +380,7 @@ export function ProfileView({
           </Field>
         </section>
 
+        <OwnAiSection apiUrl={apiUrl} />
       </div>
       </FactsContext.Provider>
     </div>
@@ -495,6 +496,121 @@ function SuggestedSearches({
           {error && <div style={rowErrorText}>{error}</div>}
         </>
       )}
+    </section>
+  );
+}
+
+/** Lets the user's own AI app (via letsA(ppl)I's local MCP server) read their profile and jobs. */
+function OwnAiSection({ apiUrl }: { apiUrl: (path: string) => string }) {
+  const [state, setState] = useState<{
+    enabled: boolean;
+    setup: { claude_code_command: string; claude_desktop_config: unknown };
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(apiUrl("/api/profile/outside-ai"))
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setState)
+      .catch(() => setState(null));
+  }, [apiUrl]);
+
+  if (!state) return null;
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(apiUrl("/api/profile/outside-ai"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !state.enabled }),
+      });
+      if (res.ok) setState(await res.json());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(label);
+      window.setTimeout(() => setCopied(null), 1500);
+    } catch {
+      /* select manually */
+    }
+  };
+
+  const desktopJson = JSON.stringify(state.setup.claude_desktop_config, null, 2);
+
+  return (
+    <section style={section}>
+      <h2 style={h2}>Use with your own AI</h2>
+      <p style={hintText}>
+        Let Claude (the desktop app or Claude Code) read your confirmed profile, saved searches, saved jobs, role
+        summaries, comparisons and drafts, so you can chat with it about your search. It can only read, never change
+        anything. Your name and contact details are never shared. What it reads goes to that AI service under your
+        own account's privacy settings.
+      </p>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, margin: "10px 0" }}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={state.enabled}
+          onClick={toggle}
+          disabled={busy}
+          style={{
+            width: 42,
+            height: 24,
+            borderRadius: 999,
+            border: "none",
+            background: state.enabled ? "#047857" : "#d1d5db",
+            position: "relative",
+            cursor: "pointer",
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              top: 3,
+              left: state.enabled ? 21 : 3,
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              background: "#fff",
+              transition: "left 120ms",
+            }}
+          />
+        </button>
+        <span style={{ fontSize: 14, fontWeight: 600, color: "#111827" }}>
+          {state.enabled ? "On: your AI app can read your profile and jobs" : "Off"}
+        </span>
+      </label>
+
+      <details style={{ marginTop: 6 }}>
+        <summary style={{ cursor: "pointer", fontSize: 13, color: "#185fa5" }}>How to connect</summary>
+        <div style={{ ...hintText, marginTop: 8 }}>
+          <b>Claude Code:</b> run this once in a terminal.
+        </div>
+        <pre style={codeBox}>{state.setup.claude_code_command}</pre>
+        <button style={btn} onClick={() => copy("code", state.setup.claude_code_command)}>
+          {copied === "code" ? "Copied" : "Copy command"}
+        </button>
+        <div style={{ ...hintText, marginTop: 12 }}>
+          <b>Claude Desktop:</b> Settings → Developer → Edit Config, add this inside the file (merge with any
+          “mcpServers” already there), save, and restart Claude.
+        </div>
+        <pre style={codeBox}>{desktopJson}</pre>
+        <button style={btn} onClick={() => copy("desktop", desktopJson)}>
+          {copied === "desktop" ? "Copied" : "Copy config"}
+        </button>
+        <div style={{ ...hintText, marginTop: 12 }}>
+          Then ask things like “Which of my saved jobs use the most of my experience?” or “Help me prepare for my
+          Roku interview.” ChatGPT can't connect yet: it only accepts servers on the internet, and this one runs on
+          your computer.
+        </div>
+      </details>
     </section>
   );
 }
@@ -1173,4 +1289,5 @@ const chipBox: React.CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6
 const chip: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, padding: "3px 4px 3px 10px", borderRadius: 999, background: "#eef2f7", color: "#1f2937" };
 const chipX: React.CSSProperties = { border: "none", background: "transparent", cursor: "pointer", color: "#6b7280", fontSize: 15, lineHeight: 1, padding: "0 4px" };
 const btn: React.CSSProperties = { padding: "7px 12px", borderRadius: 8, border: "1px solid #d1d5db", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" };
+const codeBox: React.CSSProperties = { margin: "6px 0 8px", padding: "10px 12px", background: "#f3f4f6", border: "1px solid #e5e7eb", borderRadius: 8, fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-all" };
 const linkBtn: React.CSSProperties = { border: "none", background: "transparent", color: "#185fa5", fontSize: 13, cursor: "pointer", padding: 0 };

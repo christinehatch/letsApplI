@@ -747,3 +747,61 @@ async def export_tailored(draft_id: int, doc: str = Query(..., pattern="^(resume
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if fmt == "docx" else "application/pdf"
     )
     return Response(content=data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ------------------------------------------------------------
+# Use with your own AI (local MCP server) — the user's switch
+# ------------------------------------------------------------
+
+def _outside_ai_setup() -> dict:
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    script = str(root / "scripts" / "letsappli-mcp")
+    db = str(Path(_db_path()).resolve())
+    env = {"DB_PATH": db, "LETSAPPLI_PYTHON": sys.executable}
+    return {
+        "script": script,
+        "claude_code_command": (
+            f"claude mcp add letsappli --scope user -e DB_PATH={json.dumps(db)} "
+            f"-e LETSAPPLI_PYTHON={json.dumps(sys.executable)} -- {json.dumps(script)}"
+        ),
+        "claude_desktop_config": {"mcpServers": {"letsappli": {"command": script, "env": env}}},
+    }
+
+
+@router.get("/outside-ai")
+async def get_outside_ai():
+    conn = get_connection(_db_path())
+    try:
+        row = conn.execute("SELECT value, updated_at FROM app_settings WHERE key = 'outside_ai_access'").fetchone()
+        return {
+            "enabled": bool(row) and row["value"] == "on",
+            "changed_at": row["updated_at"] if row else None,
+            "setup": _outside_ai_setup(),
+        }
+    finally:
+        conn.close()
+
+
+class OutsideAiPayload(BaseModel):
+    enabled: bool
+
+
+@router.put("/outside-ai")
+async def put_outside_ai(payload: OutsideAiPayload):
+    from datetime import datetime, timezone
+
+    conn = get_connection(_db_path())
+    try:
+        conn.execute(
+            """
+            INSERT INTO app_settings (key, value, updated_at) VALUES ('outside_ai_access', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            ("on" if payload.enabled else "off", datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return await get_outside_ai()

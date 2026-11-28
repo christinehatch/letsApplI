@@ -1,0 +1,7 @@
+#!/bin/sh
+# Starts letsA(ppl)I's local MCP server for an AI app (Claude Desktop, Claude Code).
+# Read-only, and it answers only while "Use with your own AI" is on in Profile.
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+export PYTHONPATH="$HERE/src${PYTHONPATH:+:$PYTHONPATH}"
+export DB_PATH="${DB_PATH:-$HERE/state/letsappli_v1.sqlite3}"
+exec "${LETSAPPLI_PYTHON:-python3}" -m letsappli_mcp
