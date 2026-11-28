@@ -27,6 +27,8 @@ class JobInterpretationRepo:
                 json.dumps(span_map or {}),
             )
         )
+        # A new summary means new spans; an old profile comparison would cite the wrong text.
+        self.conn.execute("DELETE FROM role_vettings WHERE job_id = ?", (job_id,))
 
         self.conn.commit()
 
@@ -74,4 +76,6 @@ class JobInterpretationRepo:
             """,
             (job_id,),
         )
+        # A profile comparison cites this summary's spans, so it goes too.
+        self.conn.execute("DELETE FROM role_vettings WHERE job_id = ?", (job_id,))
         self.conn.commit()

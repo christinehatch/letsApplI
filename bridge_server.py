@@ -320,8 +320,12 @@ def _persist_hydration_if_present(
     raw_content: Optional[str],
     hydrator_version: str,
 ) -> None:
+    from ui.blocked_page import looks_blocked
+
     if not raw_content or not raw_content.strip():
         return
+    if looks_blocked(raw_content):
+        return  # a bot-check page is not the posting
 
     from persistence.db import get_connection
     from persistence.repos.hydrations_repo import HydrationsRepo
@@ -776,6 +780,7 @@ async def job_interpretation(
         ).fetchone()
 
         resolved_content: str | None = None
+        blocked_read = False
         if job_row and job_row["raw_provider_payload_json"]:
             try:
                 provider_payload = json.loads(job_row["raw_provider_payload_json"])
@@ -791,8 +796,11 @@ async def job_interpretation(
                 elif isinstance(description_text, str) and description_text.strip():
                     resolved_content = description_text
 
+        from ui.blocked_page import looks_blocked
+
         if resolved_content is None and hydration_row and hydration_row["raw_content"]:
-            resolved_content = hydration_row["raw_content"]
+            if not looks_blocked(hydration_row["raw_content"]):
+                resolved_content = hydration_row["raw_content"]
 
         if resolved_content is None and job_row and job_row["url"]:
             consent = ConsentPayload(
@@ -802,7 +810,9 @@ async def job_interpretation(
             )
             fetcher = get_fetcher(job_id, job_row["url"])
             read_result = await read_job_for_ui(consent, fetcher)
-            if read_result.content:
+            if read_result.content and looks_blocked(read_result.content):
+                blocked_read = True
+            elif read_result.content:
                 resolved_content = read_result.content
                 _persist_hydration_if_present(
                     DB_PATH,
@@ -811,7 +821,8 @@ async def job_interpretation(
                     "phase5.1-interpret-fallback",
                 )
 
-        if interpretation is not None and _is_cached_interpretation_stale(
+        # Only a real, different posting makes a saved summary stale.
+        if interpretation is not None and resolved_content and _is_cached_interpretation_stale(
             span_map, resolved_content
         ):
             repo.delete_interpretation(job_id)
@@ -834,6 +845,12 @@ async def job_interpretation(
             print("===== INTERPRETATION SENT TO UI =====")
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return result
+
+        if not resolved_content and blocked_read:
+            raise HTTPException(
+                status_code=409,
+                detail="The job site showed a bot check instead of the posting. Paste the description to summarize it.",
+            )
 
         if not resolved_content:
             result = {
@@ -1554,7 +1571,9 @@ async def handle_interpret_job(payload: HandoffPayload):
             row["raw_content"] if "raw_content" in row.keys() else (row[2] if len(row) > 2 else None)
         )
 
-        if isinstance(cached_raw_content, str) and cached_raw_content.strip():
+        from ui.blocked_page import looks_blocked
+
+        if isinstance(cached_raw_content, str) and cached_raw_content.strip() and not looks_blocked(cached_raw_content):
             content = cached_raw_content
             read_at = datetime.utcnow()
         else:
@@ -1571,6 +1590,26 @@ async def handle_interpret_job(payload: HandoffPayload):
         print("---- INTERPRET DEBUG ----")
         print("Content length:", len(content) if content else 0)
         print("--------------------------")
+
+        if content and looks_blocked(content):
+            # The site served a bot check, not the posting. Never summarize it,
+            # and never let it replace a good saved summary.
+            conn = get_connection(DB_PATH)
+            try:
+                saved = JobInterpretationRepo(conn).get_interpretation_record(job_id)
+            finally:
+                conn.close()
+            if saved and saved["interpretation"]:
+                return {
+                    "job_id": job_id,
+                    "interpretation": saved["interpretation"],
+                    "span_map": saved["span_map"] or {},
+                    "reused": True,
+                }
+            raise HTTPException(
+                status_code=409,
+                detail="The job site showed a bot check instead of the posting. Paste the description to summarize it.",
+            )
 
         if not content:
             raise HTTPException(

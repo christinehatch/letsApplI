@@ -9,6 +9,7 @@ user triggers per source after agreeing that the text goes to the AI service
 
 from __future__ import annotations
 
+import json
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -374,5 +375,125 @@ async def suggested_searches():
             "has_locations": bool(profile["locations"] or profile["location_facts"] or "remote" in profile["work_mode"]),
             "levels": profile["levels"],
         }
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------
+# 6.5 — How does this line up with me? (one job, on request)
+# ------------------------------------------------------------
+
+def _vetting_context(conn, job_id: str) -> dict:
+    from persistence.repos.job_interpretation_repo import JobInterpretationRepo
+    from user_profile.vetting import load_facts, load_preferences, profile_hash
+
+    job = conn.execute(
+        "SELECT title, location_raw FROM jobs WHERE provider_job_key = ?", (job_id,)
+    ).fetchone()
+    record = JobInterpretationRepo(conn).get_interpretation_record(job_id)
+    facts = load_facts(conn)
+    prefs = load_preferences(conn)
+    return {
+        "job": job,
+        "interpretation": (record or {}).get("interpretation"),
+        "span_map": (record or {}).get("span_map") or {},
+        "facts": facts,
+        "prefs": prefs,
+        "hash": profile_hash(facts, prefs),
+    }
+
+
+def _vetting_response(ctx: dict, row) -> dict:
+    from user_profile.vetting import present, where_and_level
+
+    job = ctx["job"]
+    return {
+        "has_profile": bool(ctx["facts"]),
+        "has_summary": bool(ctx["interpretation"]),
+        "where_and_level": where_and_level(job["title"] if job else "", job["location_raw"] if job else "", ctx["prefs"]),
+        "vetting": present(json.loads(row["vetting_json"]), ctx["facts"], ctx["span_map"]) if row else None,
+        "created_at": row["created_at"] if row else None,
+        "profile_changed": bool(row) and row["profile_hash"] != ctx["hash"],
+    }
+
+
+@router.get("/vetting")
+async def get_vetting(job_id: str = Query(..., max_length=300)):
+    """The saved comparison for this job, if any. Never runs the model."""
+    conn = get_connection(_db_path())
+    try:
+        ctx = _vetting_context(conn, job_id)
+        if ctx["job"] is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        row = conn.execute(
+            "SELECT profile_hash, vetting_json, created_at FROM role_vettings WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        return _vetting_response(ctx, row)
+    finally:
+        conn.close()
+
+
+class VettingPayload(BaseModel):
+    job_id: str
+    consent: bool = False
+
+
+@router.post("/vetting")
+async def run_vetting_endpoint(payload: VettingPayload):
+    from datetime import datetime, timezone
+
+    from user_profile.vetting import VettingError, run_vetting
+
+    if not payload.consent:
+        raise HTTPException(
+            status_code=400,
+            detail="Comparing sends this role's summary and your confirmed profile facts to the AI service. Agree to that first.",
+        )
+    conn = get_connection(_db_path())
+    try:
+        ctx = _vetting_context(conn, payload.job_id)
+        if ctx["job"] is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if not ctx["interpretation"]:
+            raise HTTPException(status_code=400, detail="Summarize this role first, then compare it with your profile.")
+        try:
+            generate = _generate()
+        except Exception:
+            raise HTTPException(
+                status_code=503,
+                detail="Comparing needs an OpenAI API key. Set OPENAI_API_KEY and restart the API server.",
+            )
+        try:
+            vetting, dropped = await run_in_threadpool(
+                run_vetting, ctx["interpretation"], ctx["span_map"], ctx["facts"], ctx["prefs"], generate
+            )
+        except VettingError as e:
+            raise HTTPException(status_code=400 if "profile" in str(e).lower() or "Summarize" in str(e) else 502, detail=str(e))
+
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute(
+            """
+            INSERT INTO role_vettings (job_id, profile_hash, vetting_json, created_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(job_id) DO UPDATE SET profile_hash = excluded.profile_hash,
+                vetting_json = excluded.vetting_json, created_at = excluded.created_at
+            """,
+            (payload.job_id, ctx["hash"], json.dumps(vetting), now),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT profile_hash, vetting_json, created_at FROM role_vettings WHERE job_id = ?", (payload.job_id,)
+        ).fetchone()
+        return {**_vetting_response(ctx, row), "dropped": len(dropped)}
+    finally:
+        conn.close()
+
+
+@router.delete("/vetting")
+async def delete_vetting(job_id: str = Query(..., max_length=300)):
+    conn = get_connection(_db_path())
+    try:
+        conn.execute("DELETE FROM role_vettings WHERE job_id = ?", (job_id,))
+        conn.commit()
+        return {"deleted": job_id}
     finally:
         conn.close()

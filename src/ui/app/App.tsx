@@ -7,6 +7,7 @@ import { SavedJobsBoard } from "../feed/SavedJobsBoard";
 import { SearchResults } from "../feed/SearchResults";
 import { ApplyAIHandoff } from "../components/ApplyAIHandoff";
 import { JobDetail } from "../job/JobDetail";
+import { LineUpPanel } from "../job/LineUpPanel";
 import { TodayView } from "../today/TodayView";
 import { ProfileView } from "../profile/ProfileView";
 import { CenterPanelShell } from "./CenterPanelShell";
@@ -1065,6 +1066,11 @@ function isBlockedHydrationContent(content: string | null | undefined): boolean 
     "sorry, you have been blocked",
     "you are unable to access",
     "performance & security by cloudflare",
+    "performance and security by cloudflare",
+    "performing security verification",
+    "security service to protect against malicious bots",
+    "verify you are human",
+    "checking if the site connection is secure",
     "attention required!",
     "checking your browser before accessing",
     "cloudflare ray id",
@@ -1428,6 +1434,14 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
                     onResummarizeWithContext={handleReinterpretWithContext}
                     renderEvidence={(spanIds) => <EvidenceBlock spanIds={spanIds} />}
                     footerExtra={<ApplyAIHandoff jobId={selectedJob.id} apiUrl={apiUrl} />}
+                    lineUpSlot={
+                      <LineUpPanel
+                        apiUrl={apiUrl}
+                        jobId={selectedJob.id}
+                        summaryKey={interpretationResult ? String(JSON.stringify(interpretationResult).length) : "none"}
+                        onOpenProfile={() => setViewMode("profile")}
+                      />
+                    }
                   />
               )}
               </div>

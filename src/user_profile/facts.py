@@ -44,8 +44,12 @@ class FactReadError(Exception):
     """Reading failed; the message is safe to show the user."""
 
 
+_PUNCT = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "})
+
+
 def _norm(text: str) -> str:
-    return " ".join(str(text).split()).lower()
+    """Compare text ignoring case, spacing, and curly-vs-straight quotes or dash styles."""
+    return " ".join(str(text).translate(_PUNCT).split()).lower()
 
 
 def system_prompt() -> str:

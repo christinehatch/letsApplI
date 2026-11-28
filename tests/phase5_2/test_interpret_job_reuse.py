@@ -132,3 +132,59 @@ async def test_legacy_saved_interpretation_without_span_map_gets_spans_rebuilt(m
     assert result["reused"] is True
     assert result["span_map"]["span_1"].startswith("You will own our CI/CD pipelines")
     conn.close()
+
+
+BOT_CHECK = (
+    "Performing security verification\n"
+    "This website uses a security service to protect against malicious bots.\n"
+    "Performance and Security by Cloudflare"
+)
+
+
+async def test_bot_check_page_never_replaces_a_saved_summary(monkeypatch, interpreter_calls):
+    import bridge_server
+    path, conn = _db(BOT_CHECK)
+    monkeypatch.setattr(state_module, "DB_PATH", path)
+    JobInterpretationRepo(conn).save_interpretation(JOB_ID, SAVED, "saved", span_map=SAVED_SPAN_MAP)
+
+    async def blocked_read(consent, url):
+        return type("R", (), {"content": BOT_CHECK, "read_at": None})()
+
+    monkeypatch.setattr(bridge_server, "_read_job_for_ui_deduped", blocked_read)
+    result = await bridge_server.handle_interpret_job(_payload())
+
+    assert interpreter_calls == []
+    assert result["interpretation"] == SAVED
+    stored = json.loads(conn.execute("SELECT interpretation_json FROM job_interpretations").fetchone()[0])
+    assert stored == SAVED
+    conn.close()
+
+
+async def test_bot_check_page_is_not_summarized(monkeypatch, interpreter_calls):
+    import bridge_server
+    from fastapi import HTTPException
+
+    path, conn = _db(BOT_CHECK)
+    monkeypatch.setattr(state_module, "DB_PATH", path)
+
+    async def blocked_read(consent, url):
+        return type("R", (), {"content": BOT_CHECK, "read_at": None})()
+
+    monkeypatch.setattr(bridge_server, "_read_job_for_ui_deduped", blocked_read)
+    with pytest.raises(HTTPException) as err:
+        await bridge_server.handle_interpret_job(_payload())
+    assert err.value.status_code == 409 and "bot check" in err.value.detail
+    assert interpreter_calls == []
+    # The bot-check page was not stored as a new posting either.
+    assert conn.execute("SELECT COUNT(*) FROM hydrations").fetchone()[0] == 1
+    conn.close()
+
+
+def test_looks_blocked():
+    from ui.blocked_page import looks_blocked
+
+    assert looks_blocked(BOT_CHECK)
+    assert looks_blocked("Sorry, you have been blocked. Cloudflare Ray ID: 123")
+    assert not looks_blocked(POSTING)
+    # A long real posting that merely mentions Cloudflare in its footer is kept.
+    assert not looks_blocked(POSTING * 80 + " Performance and Security by Cloudflare")

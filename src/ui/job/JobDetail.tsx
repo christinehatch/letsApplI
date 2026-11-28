@@ -72,6 +72,7 @@ export type JobDetailProps = {
   onResummarizeWithContext: () => void;
   renderEvidence: (spanIds: string[]) => React.ReactNode;
   footerExtra?: React.ReactNode;
+  lineUpSlot?: React.ReactNode;
 };
 
 export function JobDetail(p: JobDetailProps) {
@@ -200,6 +201,8 @@ export function JobDetail(p: JobDetailProps) {
                 </ul>
               </>
             )}
+
+            {p.lineUpSlot}
 
             <div style={footer}>
               <span>
