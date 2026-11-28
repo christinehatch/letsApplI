@@ -8,6 +8,7 @@ from persistence.errors import JobNotFoundError
 from scoring.ai_relevance_explainer import generate_ai_relevance_explanation
 from discovery.title_signal_extractor import extract_title_signals
 from discovery.search_query import location_patterns, register_regexp, role_term_patterns
+from discovery.title_levels import title_level
 
 
 # Newest first: the company's posted date when the board gives one, else
@@ -32,6 +33,8 @@ class JobsRepo:
             ),
             deterministic=True,
         )
+        # Level a title states outright ("Senior", "New Grad", "II"), or NULL.
+        conn.create_function("TITLE_LEVEL", 1, lambda t: title_level(t or ""), deterministic=True)
 
     def mark_board_closures(self, board_prefix: str, seen_keys: list[str], checked_at: str) -> int:
         """
@@ -191,8 +194,10 @@ class JobsRepo:
         ai_filter: Optional[str] = None,
         signal: Optional[str] = None,
         signals: Optional[list[str]] = None,
+        levels: Optional[list[str]] = None,
     ) -> tuple[list[dict], int]:
         where, params = self._build_discovery_where_and_params(
+            levels=levels,
             location=location,
             role=role,
             experience=experience,
@@ -397,20 +402,37 @@ class JobsRepo:
         ai_filter: Optional[str],
         signal: Optional[str],
         signals: Optional[list[str]],
+        levels: Optional[list[str]] = None,
     ) -> tuple[list[str], list]:
         where = ["is_archived = 0", "closed_at IS NULL"]
         params: list = []
 
-        # Every term group must match; synonyms/aliases inside a group are
-        # alternatives (see discovery/search_query.py).
-        for pattern in location_patterns(location):
-            where.append(
-                "("
-                "COALESCE(location_raw, '') REGEXP ? "
-                "OR REPLACE(COALESCE(location_norm, ''), '_', ' ') REGEXP ?"
-                ")"
-            )
-            params.extend([pattern, pattern])
+        # Several places are separated by ";" and any of them may match
+        # ("South Bay;Peninsula"). Within one place, every term group must
+        # match; synonyms/regions are alternatives (discovery/search_query.py).
+        place_clauses: list[str] = []
+        for place in [p for p in (location or "").split(";") if p.strip()]:
+            parts: list[str] = []
+            for pattern in location_patterns(place):
+                parts.append(
+                    "("
+                    "COALESCE(location_raw, '') REGEXP ? "
+                    "OR REPLACE(COALESCE(location_norm, ''), '_', ' ') REGEXP ?"
+                    ")"
+                )
+                params.extend([pattern, pattern])
+            if parts:
+                place_clauses.append("(" + " AND ".join(parts) + ")")
+        if place_clauses:
+            where.append("(" + " OR ".join(place_clauses) + ")")
+
+        # Levels: hide titles that clearly state another level; titles that
+        # don't state one are always kept.
+        chosen_levels = [l for l in (levels or []) if l]
+        if chosen_levels:
+            placeholders = ", ".join(["?"] * len(chosen_levels))
+            where.append(f"(TITLE_LEVEL(title) IS NULL OR TITLE_LEVEL(title) IN ({placeholders}))")
+            params.extend(chosen_levels)
 
         # Keyword search covers job titles and company names.
         for pattern in role_term_patterns(role):

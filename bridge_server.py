@@ -206,6 +206,13 @@ def _prune_cache(now: float) -> None:
         _preview_cache.pop(k, None)
 
 
+def _parse_levels(value: Optional[str]) -> Optional[list[str]]:
+    from discovery.title_levels import LEVELS
+
+    chosen = [v.strip().lower() for v in (value or "").split(",") if v.strip().lower() in LEVELS]
+    return chosen or None
+
+
 def _normalize_filter(value: Optional[str]) -> Optional[str]:
     if value is None:
         return None
@@ -431,6 +438,7 @@ async def discovery_feed(
     ai_filter: Optional[str] = Query(None, description="Optional AI filter: ai_only"),
     signal: Optional[str] = Query(None, description="Optional title-signal bucket"),
     signals: Optional[str] = Query(None, description="Optional comma-separated title-signal buckets"),
+    levels: Optional[str] = Query(None, description="Comma-separated levels to keep, e.g. intern,entry"),
 ):
     from analysis.ai_relevance import score_ai_relevance
     from persistence.db import get_connection
@@ -456,7 +464,19 @@ async def discovery_feed(
             ai_filter=_normalize_filter(ai_filter),
             signal=normalized_signal,
             signals=selected_signals or None,
+            levels=_parse_levels(levels),
         )
+
+        # "Matches: ..." from the user's profile, when there is one (no AI).
+        from user_profile.match import is_empty, load_profile, reasons
+
+        profile = load_profile(conn)
+        if not is_empty(profile):
+            for job in jobs:
+                job["why"] = reasons(
+                    {"title": job.get("title"), "company": job.get("company"), "locations": [job.get("location") or ""]},
+                    profile,
+                )
 
         job_ids = [job.get("job_id") for job in jobs if job.get("job_id")]
         interpretation_map: dict[str, dict] = {}
@@ -549,6 +569,7 @@ async def get_market_alignment(
     company: Optional[str] = Query(None),
     experience: Optional[str] = Query(None),
     ai_filter: Optional[str] = Query(None),
+    levels: Optional[str] = Query(None),
 ):
     """Counts per area for the roles that match the current filters."""
     from analysis.market_alignment import compute_market_alignment
@@ -592,6 +613,7 @@ async def get_market_alignment(
                 experience=normalized_experience,
                 company=_normalize_filter(company),
                 ai_filter=_normalize_filter(ai_filter),
+                levels=_parse_levels(levels),
             )
             all_jobs.extend(jobs)
             if len(all_jobs) >= total_jobs or not jobs:
@@ -1048,6 +1070,35 @@ async def create_saved_search(payload: SavedSearchPayload):
             raise HTTPException(status_code=400, detail=str(e))
         from user_profile.match import is_empty, load_profile
 
+        profile = load_profile(conn)
+        return {"search": summarize_search(JobsRepo(conn), search, None if is_empty(profile) else profile)}
+    finally:
+        conn.close()
+
+
+@app.put("/api/saved-searches/{search_id}")
+async def update_saved_search(search_id: int, payload: SavedSearchPayload):
+    from discovery.today import summarize_search
+    from persistence.db import get_connection
+    from persistence.repos.jobs_repo import JobsRepo
+    from persistence.repos.saved_searches_repo import SavedSearchesRepo
+    from state import DB_PATH
+    from user_profile.match import is_empty, load_profile
+
+    conn = get_connection(DB_PATH)
+    try:
+        try:
+            search = SavedSearchesRepo(conn).update(
+                search_id,
+                role=payload.role,
+                location=payload.location,
+                company=payload.company,
+                name=payload.name,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if search is None:
+            raise HTTPException(status_code=404, detail="Saved search not found.")
         profile = load_profile(conn)
         return {"search": summarize_search(JobsRepo(conn), search, None if is_empty(profile) else profile)}
     finally:

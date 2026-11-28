@@ -59,7 +59,7 @@ def _keys(today):
 def test_create_names_search_and_counts_only_roles_after_it(db):
     search = SavedSearchesRepo(db).create(role="ml engineer", location="sf")
 
-    assert search["name"] == "ML engineer · SF"
+    assert search["name"] == "ML Engineer · SF"
     summary = summarize_search(JobsRepo(db), search)
     assert summary["open_count"] == 3  # a1/a2 grouped, a3, a4
     assert summary["company_count"] == 3
@@ -196,3 +196,21 @@ async def test_api_saved_search_round_trip(db):
     assert listed["searches"][0]["new_count"] == 3
     await bridge_server.delete_saved_search(created["search"]["id"])
     assert (await bridge_server.list_saved_searches())["searches"] == []
+
+
+def test_update_changes_what_a_saved_search_looks_for(repo_and_searches=None):
+    import sqlite3, tempfile
+    from persistence.migrate import migrate
+    from persistence.repos.saved_searches_repo import SavedSearchesRepo
+
+    path = tempfile.NamedTemporaryFile(delete=False, suffix=".db").name
+    migrate(path)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    repo = SavedSearchesRepo(conn)
+    s = repo.create(role="software developer", location="San Francisco")
+    updated = repo.update(s["id"], role="software developer", location="San Francisco;South Bay")
+    assert updated["location"] == "San Francisco;South Bay"
+    assert updated["name"] == "Software Developer · San Francisco, South Bay"
+    assert updated["new_since"] == s["new_since"]  # "new since" point unchanged
+    assert repo.update(999, role="x") is None

@@ -1,5 +1,4 @@
 import React from "react";
-import { FeedFilters } from "./FeedFilters";
 import { JobList } from "./JobList";
 
 type Job = {
@@ -48,6 +47,7 @@ type FeedSidebarProps = {
   scrollRestoreKey: number;
   onScrollPositionChange: (scrollTop: number) => void;
   saveSearchSlot?: React.ReactNode;
+  onBackToSearch?: () => void;
 };
 
 export function FeedSidebar({
@@ -66,14 +66,13 @@ export function FeedSidebar({
   initialScrollTop,
   scrollRestoreKey,
   onScrollPositionChange,
-  saveSearchSlot,
+  onBackToSearch,
 }: FeedSidebarProps) {
   const [sidebarSearch, setSidebarSearch] = React.useState("");
   const [showKeyboardHint, setShowKeyboardHint] = React.useState(false);
-  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const filterSummary = [
     filters.role.trim(),
-    filters.location.trim(),
+    filters.location.split(";").map((p) => p.trim()).filter(Boolean).join(", "),
     filters.company.trim(),
     filters.experience.trim(),
     filters.aiOnly ? "AI only" : "",
@@ -137,7 +136,7 @@ export function FeedSidebar({
         width: "320px",
         borderRight: "1px solid #eee",
         backgroundColor: "#fff",
-        height: "100vh",
+        height: "100%",
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
@@ -145,60 +144,6 @@ export function FeedSidebar({
       }}
     >
       <div style={{ padding: "16px", borderBottom: "1px solid #eee" }}>
-        <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
-          <button
-            onClick={() => setViewMode("today")}
-            style={{
-              border: "1px solid #ddd",
-              background: "#fff",
-              borderRadius: "8px",
-              padding: "8px 10px",
-              cursor: "pointer",
-              fontWeight: 600,
-            }}
-          >
-            Today
-          </button>
-          <button
-            onClick={() => setViewMode("feed")}
-            style={{
-              border: "1px solid #ddd",
-              background: viewMode === "feed" ? "#f0f7ff" : "#fff",
-              borderRadius: "8px",
-              padding: "8px 10px",
-              cursor: "pointer",
-              fontWeight: 600,
-            }}
-          >
-            Search
-          </button>
-          <button
-            onClick={() => setViewMode("saved")}
-            style={{
-              border: "1px solid #ddd",
-              background: viewMode === "saved" ? "#f0f7ff" : "#fff",
-              borderRadius: "8px",
-              padding: "8px 10px",
-              cursor: "pointer",
-              fontWeight: 600,
-            }}
-          >
-            Saved Jobs
-          </button>
-          <button
-            onClick={() => setViewMode("profile")}
-            style={{
-              border: "1px solid #ddd",
-              background: "#fff",
-              borderRadius: "8px",
-              padding: "8px 10px",
-              cursor: "pointer",
-              fontWeight: 600,
-            }}
-          >
-            Profile
-          </button>
-        </div>
         <div style={{ fontSize: "18px", fontWeight: 700, color: "#111827", marginBottom: "8px" }}>
           {title}
         </div>
@@ -244,43 +189,21 @@ export function FeedSidebar({
           </div>
         )}
       </div>
-      {viewMode === "feed" && isFeedSelected && !filtersOpen && (
+      {viewMode === "feed" && isFeedSelected && (
         <div style={{ padding: "12px 16px", borderBottom: "1px solid #eee", display: "flex", gap: "8px", alignItems: "center" }}>
           <div style={{ fontSize: "13px", color: "#374151", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {filterSummary || "All roles"}
           </div>
-          <button
-            type="button"
-            onClick={() => setFiltersOpen(true)}
-            style={{ marginLeft: "auto", border: "none", background: "transparent", color: "#185fa5", cursor: "pointer", fontSize: "13px", padding: 0, flexShrink: 0 }}
-          >
-            Edit
-          </button>
+          {onBackToSearch && (
+            <button
+              type="button"
+              onClick={onBackToSearch}
+              style={{ marginLeft: "auto", border: "none", background: "transparent", color: "#185fa5", cursor: "pointer", fontSize: "13px", padding: 0, flexShrink: 0 }}
+            >
+              Change search
+            </button>
+          )}
         </div>
-      )}
-      {viewMode === "feed" && (!isFeedSelected || filtersOpen) && (
-        <>
-          <div style={{ padding: "16px 16px 8px 16px", fontSize: "12px", fontWeight: 600, color: "#6b7280", display: "flex" }}>
-            Filters
-            {isFeedSelected && (
-              <button
-                type="button"
-                onClick={() => setFiltersOpen(false)}
-                style={{ marginLeft: "auto", border: "none", background: "transparent", color: "#185fa5", cursor: "pointer", fontSize: "12px", padding: 0 }}
-              >
-                Done
-              </button>
-            )}
-          </div>
-          <FeedFilters
-            filters={filters}
-            setFilters={setFilters}
-            viewMode={viewMode}
-            setViewMode={setViewMode}
-            showChrome={false}
-            footer={saveSearchSlot}
-          />
-        </>
       )}
       {isInboxMode && (
         <>

@@ -192,3 +192,26 @@ def _loc_match(query, text):
 )
 def test_regions_expand_to_their_cities(query, text, expected):
     assert _loc_match(query, text) is expected
+
+
+# ------------------------------------------------------------
+# Several places, and the Level filter (Search sidebar)
+# ------------------------------------------------------------
+
+def test_several_places_match_any_of_them(repo):
+    assert ids(repo, location="new york;boston") == {"j1", "j4", "j7", "j15", "j16"}
+
+
+def test_blank_places_are_ignored(repo):
+    assert ids(repo, location="boston; ;") == {"j15", "j16"}
+
+
+def test_levels_hide_titles_that_state_another_level(repo):
+    keep = ids(repo, role="engineer", levels=["entry"])
+    # Senior titles are hidden; titles with no stated level stay.
+    assert "j3" not in keep and "j10" not in keep
+    assert {"j1", "j2"} <= keep
+
+
+def test_no_levels_means_no_level_filter(repo):
+    assert ids(repo, role="engineer", levels=[]) == ids(repo, role="engineer")

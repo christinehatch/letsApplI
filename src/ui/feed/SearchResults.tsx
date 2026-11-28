@@ -14,6 +14,7 @@ export function SearchResults({
   totalPages,
   onPage,
   location,
+  levels = [],
   keyword,
   area,
   areas,
@@ -33,6 +34,7 @@ export function SearchResults({
   totalPages: number;
   onPage: (page: number) => void;
   location: string;
+  levels?: string[];
   keyword: string;
   area: string | null;
   areas: Record<string, number>;
@@ -67,6 +69,7 @@ export function SearchResults({
       <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: "#111827" }}>{headline}</h1>
       <div style={{ marginTop: 4, fontSize: 13, color: "#6b7280" }}>
         {totalJobs > 0 ? "Newest first" : ""}
+        {totalJobs > 0 && levels.length > 0 ? ` · levels: ${levels.join(", ")}` : ""}
         {totalJobs > 0 && newSinceLastVisit ? ` · ${newSinceLastVisit.toLocaleString()} new since your last visit` : ""}
       </div>
 

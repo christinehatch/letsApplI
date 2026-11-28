@@ -9,8 +9,9 @@ import { ApplyAIHandoff } from "../components/ApplyAIHandoff";
 import { JobDetail } from "../job/JobDetail";
 import { TodayView } from "../today/TodayView";
 import { ProfileView } from "../profile/ProfileView";
-import { SaveSearchControl } from "../today/SaveSearchControl";
 import { CenterPanelShell } from "./CenterPanelShell";
+import { TopNav } from "./TopNav";
+import { SearchSidebar } from "../feed/SearchSidebar";
 
 const PIPELINE_STATES = ["saved", "applied", "interview", "offer"];
 const SAVED_STATES = PIPELINE_STATES;
@@ -77,6 +78,8 @@ const signalsFilter = (searchParams.get("signals") ?? "")
   .map((s) => s.trim())
   .filter(Boolean);
 const aiOnlyFilter = searchParams.get("aiOnly") === "1";
+const levelsParam = (searchParams.get("levels") ?? "").trim();
+const levelsFilter = levelsParam ? levelsParam.split(",").map((l) => l.trim()).filter(Boolean) : [];
 const page = Math.max(1, Number(searchParams.get("page") || "1"));
 const selectedJobId = (searchParams.get("selected") ?? "").trim();
 
@@ -90,6 +93,7 @@ const filters = {
   company: searchParams.get("company") ?? "",
   signals: signalsFilter,
   aiOnly: aiOnlyFilter,
+  levels: levelsFilter,
 };
 const activeSignalFilter = roleCategory ? [roleCategory] : [];
 const roleOptions = (Object.keys(marketAlignment).length > 0
@@ -124,6 +128,7 @@ useEffect(() => {
         if (filters.role.trim()) params.set("role", filters.role.trim());
         if (filters.experience.trim()) params.set("experience", filters.experience.trim());
         if (filters.company.trim()) params.set("company", filters.company.trim());
+        if (levelsFilter.length > 0) params.set("levels", levelsFilter.join(","));
         if (activeSignalFilter.length > 0) {
           params.set("signal", activeSignalFilter[0]);
         }
@@ -168,6 +173,7 @@ useEffect(() => {
         ai_relevance_score: j.ai_relevance_score,
         raw_provider_payload_json: j.raw_provider_payload_json,
         signals: Array.isArray(j.signals) ? j.signals : [],
+        why: Array.isArray(j.why) ? j.why : [],
       }));
 
       setAvailableJobs(
@@ -190,6 +196,7 @@ useEffect(() => {
   experienceFilter,
   companyFilter,
   aiOnlyFilter,
+  levelsParam,
   roleCategory,
   searchParams.get("signals"),
   page,
@@ -205,6 +212,7 @@ useEffect(() => {
       if (companyFilter) params.set("company", companyFilter);
       if (experienceFilter) params.set("experience", experienceFilter);
       if (aiOnlyFilter) params.set("ai_filter", "ai_only");
+      if (levelsFilter.length > 0) params.set("levels", levelsFilter.join(","));
       const qs = params.toString();
       const res = await fetch(apiUrl(`/api/market-alignment${qs ? `?${qs}` : ""}`));
       const data = await res.json();
@@ -227,6 +235,7 @@ useEffect(() => {
   experienceFilter,
   companyFilter,
   aiOnlyFilter,
+  levelsParam,
   roleCategory,
   searchParams.get("signals"),
   page,
@@ -348,6 +357,9 @@ const updateFilters = (
 
     if (nextFilters.aiOnly) params.set("aiOnly", "1");
     else params.delete("aiOnly");
+
+    if (nextFilters.levels.length > 0) params.set("levels", nextFilters.levels.join(","));
+    else params.delete("levels");
 
     params.set("page", "1");
     params.delete("selected");
@@ -1286,8 +1298,20 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
               onOpenSaved={() => setViewMode("saved")}
             />
           ) : (
-          <>
-          {/* 1. Search (Left Sidebar) */}
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, height: "100vh" }}>
+          <TopNav current={viewMode} onNavigate={setViewMode} />
+          <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+          {/* 1. Left side: search filters, or the job list while reading a job / in Saved jobs */}
+          {viewMode === "feed" && !selectedJob ? (
+            <SearchSidebar
+              apiUrl={apiUrl}
+              filters={{ role: filters.role, location: filters.location, company: filters.company, levels: levelsFilter }}
+              hasArea={!!roleCategory}
+              onChange={(patch) => updateFilters(patch)}
+              onOpenProfile={() => setViewMode("profile")}
+              onOpenToday={() => setViewMode("today")}
+            />
+          ) : (
           <FeedSidebar
               jobs={displayedJobs}
               selectedJob={selectedJob}
@@ -1318,22 +1342,15 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
               initialScrollTop={jobListScrollTop}
               scrollRestoreKey={scrollRestoreKey}
               onScrollPositionChange={setJobListScrollTop}
-              saveSearchSlot={
-                <SaveSearchControl
-                  apiUrl={apiUrl}
-                  role={filters.role}
-                  location={filters.location}
-                  company={filters.company}
-                  onOpenToday={() => setViewMode("today")}
-                />
-              }
+              onBackToSearch={() => setSelectedJobParam(null)}
           />
+          )}
 
           {/* 2. Main Content Area (Center) */}
           <main ref={mainContentRef} style={{
               flex: 1,
               backgroundColor: "#fafafa",
-              height: "100vh",       // 🔥 fixed viewport height
+              height: "100%",
               overflowY: "auto",     // 🔥 independent scroll
               display: "flex",
               flexDirection: "column"
@@ -1364,7 +1381,8 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
                       setPage(next);
                       mainContentRef.current?.scrollTo({ top: 0 });
                     }}
-                    location={locationFilter}
+                    location={locationFilter.split(";").map((p) => p.trim()).filter(Boolean).join(", ")}
+                    levels={levelsFilter}
                     keyword={searchQuery}
                     area={roleCategory || null}
                     areas={marketAlignment}
@@ -1416,7 +1434,8 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
           </main>
 
           {/* Analysis controls now live inline in JobDetail; the right panel is retired. */}
-          </>
+          </div>
+          </div>
           )}
 
       </div>

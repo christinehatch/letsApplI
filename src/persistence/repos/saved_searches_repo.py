@@ -26,6 +26,9 @@ def _display(text: str) -> str:
 
 
 def default_name(role: str, location: str, company: str) -> str:
+    location = ", ".join(p.strip() for p in location.split(";") if p.strip())
+    # "software developer" -> "Software Developer" (acronyms stay upper case).
+    role = " ".join(w if w.lower() in _ACRONYMS else w[:1].upper() + w[1:] for w in role.split())
     parts = [_display(p) for p in (role, company, location) if p]
     if not parts:
         return "All roles"
@@ -78,6 +81,24 @@ class SavedSearchesRepo:
             "SELECT id, name, role, location, company, new_since, created_at FROM saved_searches ORDER BY id"
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def update(self, search_id: int, *, role=None, location=None, company=None, name=None) -> Optional[dict]:
+        """Change what a saved search looks for. Its 'new since' point stays the same."""
+        current = self.get(search_id)
+        if current is None:
+            return None
+        role = _clean(role) if role is not None else current["role"]
+        location = _clean(location) if location is not None else current["location"]
+        company = _clean(company) if company is not None else current["company"]
+        if not (role or location or company):
+            raise ValueError("A saved search needs a keyword, location, or company.")
+        name = _clean(name) or default_name(role, location, company)
+        self.conn.execute(
+            "UPDATE saved_searches SET name = ?, role = ?, location = ?, company = ? WHERE id = ?",
+            (name, role, location, company, search_id),
+        )
+        self.conn.commit()
+        return self.get(search_id)
 
     def delete(self, search_id: int) -> bool:
         cur = self.conn.execute("DELETE FROM saved_searches WHERE id = ?", (search_id,))

@@ -8,6 +8,7 @@ type Job = {
   posted_at?: string | null;
   first_seen_at?: string | null;
   closed_at?: string | null;
+  why?: string[];
   provider?: string;
   state?: string | null;
   ai_relevance_score?: number | null;
@@ -289,6 +290,9 @@ export const JobCard = memo(function JobCard({
             {dateLabel}
           </div>
         </>
+      )}
+      {job.why && job.why.length > 0 && (
+        <div style={{ fontSize: "12px", color: "#047857", marginTop: "4px" }}>Matches: {job.why.join(" · ")}</div>
       )}
       {job.closed_at && (
         <div style={{ fontSize: "12px", color: "#b42318", marginTop: "4px", fontWeight: 500 }}>
