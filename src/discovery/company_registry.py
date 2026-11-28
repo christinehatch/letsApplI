@@ -47,6 +47,19 @@ GREENHOUSE_COMPANIES: Tuple[Tuple[str, str], ...] = (
     ("Scale AI", "scaleai"),
     ("Stripe", "stripe"),
     ("Vercel", "vercel"),
+    # South Bay / Peninsula employers (verified 2026-11-17).
+    ("Druva", "druva"),
+    ("Imply", "imply"),
+    ("Lucid Motors", "lucidmotors"),
+    ("Navan", "tripactions"),
+    ("Netskope", "netskope"),
+    ("Nuro", "nuro"),
+    ("Pure Storage", "purestorage"),
+    ("Roku", "roku"),
+    ("Rubrik", "rubrik"),
+    ("Verkada", "verkada"),
+    ("Waymo", "waymo"),
+    ("Zscaler", "zscaler"),
 )
 
 ASHBY_COMPANIES: Tuple[Tuple[str, str], ...] = (
@@ -75,12 +88,17 @@ ASHBY_COMPANIES: Tuple[Tuple[str, str], ...] = (
 
 # None of the seeded companies currently publish on Lever; the adapter stays
 # available for companies added by hand (cli add-lever).
-LEVER_COMPANIES: Tuple[Tuple[str, str], ...] = ()
+LEVER_COMPANIES: Tuple[Tuple[str, str], ...] = (
+    ("Wealthfront", "wealthfront"),
+    ("Zoox", "zoox"),
+)
 
 # Seeded before, but no public Greenhouse, Lever, or Ashby board was found
 # (most use Workday or an in-house system). Kept here so they aren't re-added
 # by mistake: Canva, Confluent, Deel, DoorDash, GitHub, HashiCorp, Netflix,
 # Postman, Retool, Rippling, Scribd, Segment, Sourcegraph, Uber.
+# Also not readable (own systems): Apple, Google, Nvidia, Adobe, Cisco, Intuit,
+# PayPal, eBay, ServiceNow, Palo Alto Networks.
 
 
 def _greenhouse_signals(poll_interval_minutes: int) -> Iterable[Signal]:

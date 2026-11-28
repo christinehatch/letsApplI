@@ -159,3 +159,36 @@ def test_parser_escapes_regex_characters():
     [pattern] = role_term_patterns("c++")
     assert re.search(pattern, "Senior C++ Engineer", re.IGNORECASE)
     assert len(location_patterns("new york (hybrid)")) == 2  # "new york" is one alias group
+
+
+# ------------------------------------------------------------
+# Regions (one-way: a region finds its cities, a city stays a city)
+# ------------------------------------------------------------
+
+def _loc_match(query, text):
+    return all(re.search(p, text, re.IGNORECASE) for p in location_patterns(query))
+
+
+@pytest.mark.parametrize(
+    "query,text,expected",
+    [
+        ("south bay", "San Jose, CA", True),
+        ("South Bay", "Cupertino, California", True),
+        ("south bay", "Sunnyvale", True),
+        ("south bay", "San Francisco, CA", False),
+        ("peninsula", "Menlo Park, CA", True),
+        ("peninsula", "San Jose, CA", False),
+        ("silicon valley", "Palo Alto, CA", True),
+        ("bay area", "Mountain View, California", True),
+        ("SF Bay Area", "Oakland, CA", True),
+        ("bay area", "Remote - SF Bay Area", True),
+        ("bay area", "New York, NY", False),
+        ("east bay", "Newark, CA", True),
+        ("east bay", "Newark, NJ", False),
+        ("east bay", "Dublin, Ireland", False),
+        ("san jose", "Cupertino, CA", False),  # cities don't widen
+        ("sf", "Bay Area", True),  # unchanged
+    ],
+)
+def test_regions_expand_to_their_cities(query, text, expected):
+    assert _loc_match(query, text) is expected

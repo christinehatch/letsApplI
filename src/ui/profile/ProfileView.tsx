@@ -85,6 +85,8 @@ const DOCUMENTS: { kind: Exclude<SourceKind, "website">; title: string; hint: st
   { kind: "transcript", title: "Transcripts", hint: "PDF. Unofficial copies are fine." },
 ];
 
+const PLACE_PICKS = ["South Bay", "Peninsula", "SF Bay Area", "San Francisco", "East Bay", "San Jose", "Remote"];
+
 const WORK_MODES = [
   ["remote", "Remote"],
   ["hybrid", "Hybrid"],
@@ -329,9 +331,27 @@ export function ProfileView({
             <ChipInput
               values={prefs.location}
               onChange={(v) => setPref("location", v)}
-              placeholder="e.g. San Francisco, Remote"
+              placeholder="Type a city or region and press Enter"
               label="Locations"
             />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, alignItems: "center" }}>
+              <span style={{ fontSize: 12, color: "#6b7280" }}>Add:</span>
+              {PLACE_PICKS.filter((p) => !prefs.location.some((v) => v.toLowerCase() === p.toLowerCase())).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPref("location", [...prefs.location, p])}
+                  style={{ ...chip, border: "1px dashed #c7cdd6", background: "#fff", cursor: "pointer", padding: "3px 10px" }}
+                >
+                  + {p}
+                </button>
+              ))}
+            </div>
+            <div style={{ ...hintText, marginTop: 6 }}>
+              Regions include their cities. South Bay: San Jose, Cupertino, Sunnyvale, Santa Clara, Mountain View,
+              Campbell, Los Gatos, Milpitas. Peninsula: Palo Alto, Menlo Park, Redwood City, San Mateo, Foster City.
+              SF Bay Area: all of these plus San Francisco and the East Bay.
+            </div>
           </Field>
           <Field label="Work setup">
             <Toggles options={WORK_MODES} values={prefs.work_mode} onChange={(v) => setPref("work_mode", v)} />

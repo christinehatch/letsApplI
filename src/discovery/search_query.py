@@ -54,6 +54,29 @@ LOCATION_SYNONYMS: Sequence[Sequence[str]] = (
     ("us", "usa", "united states"),
 )
 
+# Regions expand one way: "south bay" finds San Jose, but "san jose" stays San Jose.
+_SOUTH_BAY = (
+    "south bay", "silicon valley", "san jose", "cupertino", "sunnyvale", "santa clara",
+    "mountain view", "campbell", "los gatos", "milpitas", "saratoga", "los altos",
+)
+_PENINSULA = (
+    "peninsula", "palo alto", "menlo park", "redwood city", "redwood shores", "san mateo",
+    "foster city", "burlingame", "san carlos", "belmont", "south san francisco", "san bruno",
+    "millbrae",
+)
+_EAST_BAY = (
+    "east bay", "oakland", "berkeley", "emeryville", "fremont", "newark, ca", "newark, california", "hayward",
+    "walnut creek", "pleasanton", "san ramon", "dublin, ca", "alameda",
+)
+LOCATION_REGIONS = {
+    "south bay": _SOUTH_BAY,
+    "silicon valley": _SOUTH_BAY + _PENINSULA[1:],
+    "peninsula": _PENINSULA,
+    "east bay": _EAST_BAY,
+    "bay area": ("bay area", "sf", "san francisco", "sfo") + _SOUTH_BAY + _PENINSULA + _EAST_BAY,
+    "sf bay area": ("bay area", "sf", "san francisco", "sfo") + _SOUTH_BAY + _PENINSULA + _EAST_BAY,
+}
+
 _SHORT_TERM_MAX = 3
 _TOKEN_RE = re.compile(r"[a-z0-9+#]+")
 
@@ -76,7 +99,11 @@ def _group_pattern(alternatives: Iterable[str]) -> str:
     return "(?:" + "|".join(_phrase_pattern(a) for a in alternatives) + ")"
 
 
-def _parse(text: Optional[str], synonym_families: Sequence[Sequence[str]]) -> List[str]:
+def _parse(
+    text: Optional[str],
+    synonym_families: Sequence[Sequence[str]],
+    expansions: Optional[dict] = None,
+) -> List[str]:
     """Split text into term groups and return one regex per group."""
     if not text:
         return []
@@ -89,6 +116,9 @@ def _parse(text: Optional[str], synonym_families: Sequence[Sequence[str]]) -> Li
     for family in synonym_families:
         for phrase in family:
             lookup[tuple(phrase.split())] = family
+    # One-way expansions (regions) win over symmetric families.
+    for phrase, alternatives in (expansions or {}).items():
+        lookup[tuple(_tokens(phrase))] = alternatives
     max_len = max((len(k) for k in lookup), default=1)
 
     groups: List[str] = []
@@ -123,7 +153,7 @@ def location_patterns(location: Optional[str]) -> List[str]:
     Location text is also compared with underscores turned into spaces, since
     `location_norm` stores values like 'san_francisco_bay_area'.
     """
-    return _parse(location, LOCATION_SYNONYMS)
+    return _parse(location, LOCATION_SYNONYMS, LOCATION_REGIONS)
 
 
 @lru_cache(maxsize=512)

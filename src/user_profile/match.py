@@ -90,6 +90,10 @@ def core_title(title: str) -> str:
     return " ".join(t.split())
 
 
+# A level number standing on its own: "Engineer II", "Engineer II, Ads", "Engineer 2 - Infra".
+_NUM = r"(?=\s*(?:$|[,(\-–—|/]))"
+
+
 def title_level(title: str) -> Optional[str]:
     """The level a job title states outright, or None if it doesn't say."""
     t = title.lower()
@@ -103,11 +107,11 @@ def title_level(title: str) -> Optional[str]:
         return "principal"
     if re.search(r"\bstaff\b", t):
         return "staff"
-    if re.search(r"\b(senior|sr\.?)\b|\blead\b|\b(iii|iv)\s*$", t):
+    if re.search(rf"\b(senior|sr\.?)\b|\blead\b|\b(iii|iv|3|4){_NUM}", t):
         return "senior"
-    if re.search(r"\b(junior|jr\.?|new grad(uate)?|entry[- ]level|early[- ]career|apprentice)\b|\b(i|1)\s*$", t):
+    if re.search(rf"\b(junior|jr\.?|new grad(uate)?|entry[- ]level|early[- ]career|apprentice)\b|\b(i|1){_NUM}", t):
         return "entry"
-    if re.search(r"\b(ii|2)\s*$", t):
+    if re.search(rf"\b(ii|2){_NUM}", t):
         return "mid"
     return None
 

@@ -47,6 +47,12 @@ def test_core_title(title, core):
         ("Software Engineer - New Grad", "entry"),
         ("Software Engineer I", "entry"),
         ("Software Engineer II", "mid"),
+        ("Software Engineer II, EPD Ads", "mid"),
+        ("Software Engineer I, Payments", "entry"),
+        ("Software Engineer III - Infra", "senior"),
+        ("Data Engineer 2 (Remote)", "mid"),
+        ("Engineer, Tier 1 Support", None),
+        ("Software Engineer, AI/ML", None),
         ("Product Manager", None),  # IC product role: level not stated
         ("Software Engineer, Platform", None),
     ],

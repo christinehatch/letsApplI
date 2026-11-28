@@ -39,9 +39,20 @@ def should_poll(signal: Signal, now: float) -> bool:
     return (now - signal.last_polled_at) >= interval_s
 
 
+def with_new_seeds(signals: list[Signal]) -> list[Signal]:
+    """
+    Add companies from the seed list that this registry doesn't have yet.
+    Existing entries (and their poll history) are left exactly as they are.
+    """
+    from discovery.company_registry import seeded_signals
+
+    have = {s.signal_id for s in signals}
+    return list(signals) + [s for s in seeded_signals() if s.signal_id not in have]
+
+
 def poll_all(db_path: str) -> None:
     now = time.time()
-    signals = load_registry()
+    signals = with_new_seeds(load_registry())
     updated = []
 
     store = DiscoveryStore(db_path)
