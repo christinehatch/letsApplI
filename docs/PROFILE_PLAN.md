@@ -1,6 +1,7 @@
 # Milestone 6 — Personal Profile & Recommendations
 
-**Status:** Plan, agreed direction 2026-11-17. Not started.
+**Status:** In progress. 6.1–6.3 shipped 2026-11-17. 6.7 (tailored resume
+and cover letter) added to scope 2026-11-27.
 **Replaces:** the "No candidate evaluation or job-fit scoring" rule (see §2).
 **Touches:** `AGENTS.md`, `docs/APPLYAI_HANDOFF_CONTRACT.md` (v2, §7), the
 `career_explorer` repo (§7).
@@ -26,7 +27,10 @@ From that profile it:
    why it showed up;
 2. **vets a role when you ask** — on any job page, "How does this line up with
    me?" shows what matches your profile, what the posting asks for that your
-   profile doesn't mention, and the evidence for each.
+   profile doesn't mention, and the evidence for each;
+3. **drafts a tailored resume and cover letter when you ask** — built only
+   from facts you've confirmed, every line traceable to its source, ready
+   for you to edit and export.
 
 The guiding sentence:
 
@@ -129,6 +133,10 @@ profile_reflections            -- from applyAI (§7)
 
 role_vettings                  -- §6.5, one per job, replaced on re-run
   job_id, profile_snapshot_hash, vetting_json, created_at
+
+tailored_documents             -- §6.7, versions kept until deleted
+  id, job_id, kind (resume|cover_letter), draft_json, edited_text,
+  profile_snapshot_hash, created_at, updated_at
 ```
 
 Only `confirmed` facts are ever used for matching or vetting.
@@ -210,10 +218,45 @@ Each step ships on its own and is useful on its own.
 
 See §7. Last, because it needs changes in both repos and a contract bump.
 
+### 6.7 Tailored resume and cover letter (on request)
+
+* On a job page, after the role is summarized and vetted (6.5), a **Tailor for
+  this job** button. Nothing is drafted until it's pressed.
+* Input: the validated role interpretation, the 6.5 vetting for this job, and
+  the user's confirmed profile facts and preferences. Nothing else.
+* **Resume draft:** chooses, orders and rephrases the user's confirmed facts
+  (roles, skills, education, things done) to put what the posting asks for
+  first. Each bullet carries the id of the profile fact it comes from and
+  shows that source on hover ("from your resume: …").
+* **Cover letter draft:** short, plain paragraphs that connect specific
+  posting requirements (quoted) to specific confirmed facts. No claims about
+  feelings, culture fit or enthusiasm the user didn't state.
+* **Gaps are shown, never filled.** Requirements the profile doesn't cover are
+  listed beside the draft ("the posting asks for React; your profile doesn't
+  mention it"). If true, the user adds it to their profile first; only then can
+  it appear in a draft.
+* A validator, modeled on the Read it and vetting validators, rejects the
+  draft (one corrective retry, then fail closed) if any of these appear
+  without a matching confirmed fact:
+  * a skill, tool, title, employer, school, degree or date
+  * a number or metric
+  * a judging or fit phrase ("ideal candidate", "perfect fit", "expert")
+  * advice to the user
+* The user edits the draft in place. Edits are theirs: they're saved as typed
+  and never re-validated or rewritten. A notice says the edited text is
+  their responsibility.
+* Export as Word (.docx) and PDF. Drafts are stored per job and stay until
+  deleted; re-tailoring after the profile changes makes a new version.
+* **Done when:** drafting runs only on the button; every resume bullet traces
+  to a confirmed fact; the validator blocks invented skills, titles, dates and
+  numbers (tests in the style of `tests/phase5_2` and `tests/profile`); gaps
+  are listed; export works.
+
 ### Order
 
-6.1 → 6.2 → 6.3 → 6.4 → 6.5 → 6.6. After 6.3 the "it finds jobs for me"
-experience works; 6.5 and 6.6 deepen it.
+6.1 → 6.2 → 6.3 → 6.4 → 6.5 → 6.7 → 6.6. After 6.3 the "it finds jobs for me"
+experience works; 6.5 and 6.7 make applying faster; 6.6 deepens the profile.
+6.7 depends on 6.5's comparison and the role summary.
 
 ---
 
@@ -247,8 +290,10 @@ The contract revision is drafted before 6.6 starts and agreed in both repos.
 
 ## 8. Out of scope
 
-* Writing or rewriting resumes or cover letters
-* Applying to jobs or filling in application forms
+* Inventing or embellishing anything in a resume or cover letter (6.7 drafts
+  only from confirmed facts)
+* Submitting applications or sending documents anywhere
+* Filling in application forms
 * Logging in to LinkedIn or any job site
 * Personality tests or inferred traits
 * Any single "match score" or ranking number shown to the user
@@ -266,3 +311,7 @@ The contract revision is drafted before 6.6 starts and agreed in both repos.
 3. **Re-reading:** when a resume is replaced, keep confirmed facts from the
    old version that the new one doesn't mention? (Proposed: ask.)
 4. **Which model** for reading and vetting: the same one Phase 5.2 uses today.
+5. **Resume layout (6.7):** one page by default, with a two-page option? One
+   plain layout to start, or a few templates?
+6. **Cover letter tone (6.7):** a fixed neutral tone, or let the user add a
+   short note about how they want to sound?

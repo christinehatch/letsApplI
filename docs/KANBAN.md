@@ -51,11 +51,12 @@ Major capabilities already shipped and stable.
 Tasks actively being developed. Limit to 3–5 items.
 
 - Milestone 6 — Personal Profile & Recommendations (plan: docs/PROFILE_PLAN.md)
-  - 6.1 Profile page and storage
-  - 6.2 Reading your sources (user-triggered, proposed facts)
-  - 6.3 Recommendations: profile → saved searches, "why this showed up"
+  - 6.1 Profile page and storage (done)
+  - 6.2 Reading your sources (user-triggered, proposed facts) (done)
+  - 6.3 Recommendations: profile → saved searches, "why this showed up" (done)
   - 6.4 Sidebar redesign around the profile
   - 6.5 "How does this line up with me?" (user-triggered vetting)
+  - 6.7 Tailor for this job: resume + cover letter drafts from confirmed facts only (after 6.5)
   - 6.6 applyAI return path (handoff contract v2)
 - applyAI handoff: confirm "Send to applyAI" opens applyAI in a new tab (regular browser)
 
