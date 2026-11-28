@@ -8,6 +8,7 @@ import { SearchResults } from "../feed/SearchResults";
 import { ApplyAIHandoff } from "../components/ApplyAIHandoff";
 import { JobDetail } from "../job/JobDetail";
 import { LineUpPanel } from "../job/LineUpPanel";
+import { TailorPanel } from "../job/TailorPanel";
 import { TodayView } from "../today/TodayView";
 import { ProfileView } from "../profile/ProfileView";
 import { CenterPanelShell } from "./CenterPanelShell";
@@ -1435,12 +1436,20 @@ const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
                     renderEvidence={(spanIds) => <EvidenceBlock spanIds={spanIds} />}
                     footerExtra={<ApplyAIHandoff jobId={selectedJob.id} apiUrl={apiUrl} />}
                     lineUpSlot={
-                      <LineUpPanel
-                        apiUrl={apiUrl}
-                        jobId={selectedJob.id}
-                        summaryKey={interpretationResult ? String(JSON.stringify(interpretationResult).length) : "none"}
-                        onOpenProfile={() => setViewMode("profile")}
-                      />
+                      <>
+                        <LineUpPanel
+                          apiUrl={apiUrl}
+                          jobId={selectedJob.id}
+                          summaryKey={interpretationResult ? String(JSON.stringify(interpretationResult).length) : "none"}
+                          onOpenProfile={() => setViewMode("profile")}
+                        />
+                        <TailorPanel
+                          apiUrl={apiUrl}
+                          jobId={selectedJob.id}
+                          hasSummary={!!interpretationResult}
+                          onOpenProfile={() => setViewMode("profile")}
+                        />
+                      </>
                     }
                   />
               )}

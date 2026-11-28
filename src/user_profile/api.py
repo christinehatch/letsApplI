@@ -10,6 +10,7 @@ user triggers per source after agreeing that the text goes to the AI service
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -497,3 +498,252 @@ async def delete_vetting(job_id: str = Query(..., max_length=300)):
         return {"deleted": job_id}
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------
+# 6.7 — Tailored resume and cover letter (one job, on request)
+# ------------------------------------------------------------
+
+CONTACT_FIELDS = ("name", "email", "phone", "location", "links")
+
+
+def _contact(conn) -> dict:
+    row = conn.execute("SELECT * FROM profile_contact WHERE id = 1").fetchone()
+    return {k: (row[k] if row else "") for k in CONTACT_FIELDS}
+
+
+class ContactPayload(BaseModel):
+    name: str = ""
+    email: str = ""
+    phone: str = ""
+    location: str = ""
+    links: str = ""
+
+
+@router.get("/contact")
+async def get_contact():
+    conn = get_connection(_db_path())
+    try:
+        return {"contact": _contact(conn)}
+    finally:
+        conn.close()
+
+
+@router.put("/contact")
+async def put_contact(payload: ContactPayload):
+    """Name and contact lines for documents. Stored here; never sent to the AI."""
+    from datetime import datetime, timezone
+
+    values = {k: " ".join(str(getattr(payload, k) or "").split())[:200] for k in CONTACT_FIELDS}
+    conn = get_connection(_db_path())
+    try:
+        conn.execute(
+            """
+            INSERT INTO profile_contact (id, name, email, phone, location, links, updated_at)
+            VALUES (1, :name, :email, :phone, :location, :links, :now)
+            ON CONFLICT(id) DO UPDATE SET name = :name, email = :email, phone = :phone,
+                location = :location, links = :links, updated_at = :now
+            """,
+            {**values, "now": datetime.now(timezone.utc).isoformat()},
+        )
+        conn.commit()
+        return {"contact": _contact(conn)}
+    finally:
+        conn.close()
+
+
+def _tailored_view(conn, row, job: dict) -> dict:
+    from user_profile.tailor import letter_text, load_facts, resume_text
+    from user_profile.vetting import load_preferences, profile_hash
+
+    facts = load_facts(conn)
+    by_id = {f["id"]: f for f in facts}
+    draft = json.loads(row["draft_json"])
+    contact = _contact(conn)
+    current_hash = profile_hash(
+        [{"id": f["id"], "kind": f["kind"], "text": f["text"]} for f in facts], load_preferences(conn)
+    )
+
+    def sources(ids):
+        return [{"id": i, "kind": by_id[i]["kind"], "text": by_id[i]["text"], "from": by_id[i]["from"]} for i in ids if i in by_id]
+
+    r = draft["resume"]
+    return {
+        "id": row["id"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "profile_changed": row["profile_hash"] != current_hash,
+        "resume_text": row["resume_text"] if row["resume_text"] is not None else resume_text(draft, facts, contact),
+        "letter_text": row["letter_text"] if row["letter_text"] is not None else letter_text(draft, job, contact),
+        "resume_edited": row["resume_text"] is not None,
+        "letter_edited": row["letter_text"] is not None,
+        "sources": {
+            "summary": sources(r["summary"]["fact_ids"]) if r.get("summary") else [],
+            "selected_work": [{"text": b["text"], "facts": sources(b["fact_ids"])} for b in r.get("selected_work", [])],
+            "cover_letter": [{"text": p["text"], "facts": sources(p["fact_ids"])} for p in draft.get("cover_letter", [])],
+        },
+        "gaps": draft.get("gaps", []),
+        "has_comparison": bool(draft.get("has_comparison")),
+        "dropped": draft.get("dropped", 0),
+    }
+
+
+def _job_basics(conn, job_id: str) -> Optional[dict]:
+    row = conn.execute(
+        "SELECT title, company, location_raw FROM jobs WHERE provider_job_key = ?", (job_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+@router.get("/tailored")
+async def get_tailored(job_id: str = Query(..., max_length=300)):
+    """The latest draft for this job, if any. Never runs the model."""
+    conn = get_connection(_db_path())
+    try:
+        job = _job_basics(conn, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        row = conn.execute(
+            "SELECT * FROM tailored_documents WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
+        ).fetchone()
+        versions = conn.execute("SELECT COUNT(*) FROM tailored_documents WHERE job_id = ?", (job_id,)).fetchone()[0]
+        return {
+            "draft": _tailored_view(conn, row, job) if row else None,
+            "versions": versions,
+            "contact": _contact(conn),
+        }
+    finally:
+        conn.close()
+
+
+class TailorPayload(BaseModel):
+    job_id: str
+    consent: bool = False
+
+
+@router.post("/tailored")
+async def tailor_for_job(payload: TailorPayload):
+    from datetime import datetime, timezone
+
+    from persistence.repos.job_interpretation_repo import JobInterpretationRepo
+    from user_profile.tailor import TailorError, load_facts, make_draft
+    from user_profile.vetting import load_preferences, profile_hash
+
+    if not payload.consent:
+        raise HTTPException(
+            status_code=400,
+            detail="Tailoring sends this role's summary and your confirmed profile facts to the AI service. Agree to that first.",
+        )
+    conn = get_connection(_db_path())
+    try:
+        job = _job_basics(conn, payload.job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        record = JobInterpretationRepo(conn).get_interpretation_record(payload.job_id) or {}
+        if not record.get("interpretation"):
+            raise HTTPException(status_code=400, detail="Summarize this role first, then tailor your documents.")
+        facts = load_facts(conn)
+        vet_row = conn.execute("SELECT vetting_json FROM role_vettings WHERE job_id = ?", (payload.job_id,)).fetchone()
+        vetting = json.loads(vet_row["vetting_json"]) if vet_row else None
+
+        try:
+            generate = _generate()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Tailoring needs an OpenAI API key. Set OPENAI_API_KEY and restart the API server.")
+        try:
+            draft, dropped = await run_in_threadpool(
+                make_draft, job, record["interpretation"], record.get("span_map") or {}, facts, vetting, generate
+            )
+        except TailorError as e:
+            raise HTTPException(status_code=400 if "profile" in str(e).lower() or "Summarize" in str(e) else 502, detail=str(e))
+
+        # Gaps come from the comparison (6.5): shown beside the draft, never filled in.
+        draft["gaps"] = [{"quote": g["quote"], "note": g.get("note", "")} for g in (vetting or {}).get("not_in_profile", [])]
+        draft["has_comparison"] = vetting is not None
+        draft["dropped"] = len(dropped)
+
+        now = datetime.now(timezone.utc).isoformat()
+        h = profile_hash([{"id": f["id"], "kind": f["kind"], "text": f["text"]} for f in facts], load_preferences(conn))
+        cur = conn.execute(
+            "INSERT INTO tailored_documents (job_id, draft_json, profile_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (payload.job_id, json.dumps(draft), h, now, now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM tailored_documents WHERE id = ?", (cur.lastrowid,)).fetchone()
+        versions = conn.execute("SELECT COUNT(*) FROM tailored_documents WHERE job_id = ?", (payload.job_id,)).fetchone()[0]
+        return {"draft": _tailored_view(conn, row, job), "versions": versions, "contact": _contact(conn), "has_comparison": vetting is not None}
+    finally:
+        conn.close()
+
+
+class TailoredEdit(BaseModel):
+    resume_text: Optional[str] = None
+    letter_text: Optional[str] = None
+    reset: bool = False
+
+
+@router.put("/tailored/{draft_id}")
+async def save_tailored_edits(draft_id: int, payload: TailoredEdit):
+    """The user's own edits, saved exactly as typed. reset=true goes back to the draft."""
+    from datetime import datetime, timezone
+
+    conn = get_connection(_db_path())
+    try:
+        row = conn.execute("SELECT * FROM tailored_documents WHERE id = ?", (draft_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Draft not found.")
+        if payload.reset:
+            resume, letter = None, None
+        else:
+            resume = payload.resume_text[:40000] if payload.resume_text is not None else row["resume_text"]
+            letter = payload.letter_text[:40000] if payload.letter_text is not None else row["letter_text"]
+        conn.execute(
+            "UPDATE tailored_documents SET resume_text = ?, letter_text = ?, updated_at = ? WHERE id = ?",
+            (resume, letter, datetime.now(timezone.utc).isoformat(), draft_id),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM tailored_documents WHERE id = ?", (draft_id,)).fetchone()
+        return {"draft": _tailored_view(conn, row, _job_basics(conn, row["job_id"]) or {})}
+    finally:
+        conn.close()
+
+
+@router.delete("/tailored")
+async def delete_tailored(job_id: str = Query(..., max_length=300)):
+    """Deletes every draft for this job."""
+    conn = get_connection(_db_path())
+    try:
+        conn.execute("DELETE FROM tailored_documents WHERE job_id = ?", (job_id,))
+        conn.commit()
+        return {"deleted": job_id}
+    finally:
+        conn.close()
+
+
+@router.get("/tailored/{draft_id}/export")
+async def export_tailored(draft_id: int, doc: str = Query(..., pattern="^(resume|letter)$"), fmt: str = Query(..., pattern="^(docx|pdf)$")):
+    from fastapi.responses import Response
+
+    from user_profile.tailor import to_docx, to_pdf
+
+    conn = get_connection(_db_path())
+    try:
+        row = conn.execute("SELECT * FROM tailored_documents WHERE id = ?", (draft_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Draft not found.")
+        job = _job_basics(conn, row["job_id"]) or {}
+        view = _tailored_view(conn, row, job)
+        contact = _contact(conn)
+    finally:
+        conn.close()
+
+    text = view["resume_text"] if doc == "resume" else view["letter_text"]
+    data = to_docx(text) if fmt == "docx" else to_pdf(text)
+    base = "-".join(
+        w for w in re.split(r"[^A-Za-z0-9]+", f"{contact.get('name') or 'Resume'} {job.get('company') or ''}") if w
+    )
+    name = f"{base}-{'Resume' if doc == 'resume' else 'Cover-Letter'}.{fmt}"
+    media = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if fmt == "docx" else "application/pdf"
+    )
+    return Response(content=data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
